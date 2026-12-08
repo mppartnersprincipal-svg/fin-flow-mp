@@ -29,6 +29,7 @@ import {
 } from 'recharts'
 
 import { supabase } from '@/lib/supabase'
+import { getCurrentPeriod } from '@/lib/periodo'
 import { MonthTabs } from '@/components/MonthTabs'
 import { KpiCard } from '@/components/KpiCard'
 import {
@@ -47,8 +48,9 @@ import type {
 
 function DashboardContent() {
   const searchParams = useSearchParams()
-  const selectedYear = Number(searchParams.get('year')) || 2026
-  const selectedMonth = Number(searchParams.get('month')) || 10
+  const currentPeriod = getCurrentPeriod()
+  const selectedYear = Number(searchParams.get('year')) || currentPeriod.year
+  const selectedMonth = Number(searchParams.get('month')) || currentPeriod.month
 
   const [summary, setSummary] = useState<MonthlySummary | null>(null)
   const [prevMonthSummary, setPrevMonthSummary] = useState<MonthlySummary | null>(null)

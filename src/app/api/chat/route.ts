@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@supabase/supabase-js'
 
+import { calcMrrDoMes, getSituacaoNoMes } from '@/lib/contratos'
+import type { ContratoCliente } from '@/lib/contratos'
+
 // --- Server-side clients ---
 
 const anthropic = new Anthropic({
@@ -18,20 +21,33 @@ const ASAAS_BASE_URL = process.env.ASAAS_BASE_URL || 'https://api.asaas.com'
 
 // --- System prompt ---
 
+/** Mes e ano correntes no fuso de Brasilia (o servidor roda em UTC). */
+function getPeriodoAtual(): { year: number; month: number } {
+  const [year, month] = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+  })
+    .format(new Date())
+    .split('-')
+    .map(Number)
+  return { year, month }
+}
+
 const SYSTEM_PROMPT = `Voce e a Ana, assistente financeira da MP Assessoria Digital. Voce tem acesso aos dados financeiros da empresa via ferramentas. Responda sempre em portugues brasileiro, de forma clara e direta. Formate valores em BRL (R$ X.XXX,XX). Voce so pode consultar dados — nao pode alterar nada.
 
 Quando o usuario perguntar sobre dados financeiros, use as ferramentas disponiveis para buscar as informacoes antes de responder. Sempre traga dados reais, nunca invente valores.
 
 Ferramentas disponiveis:
-- query_clients: Buscar clientes (com filtro opcional de status)
-- query_mrr: Calcular o MRR atual (soma do monthly_value dos clientes ativos)
+- query_clients: Buscar clientes e a situacao de cada um em um mes (ativo, encerrado, nao_iniciado, inativo), pelo periodo do contrato (start_month ate end_month, inclusive)
+- query_mrr: Calcular o MRR de um mes, somando so os clientes com contrato vigente naquele mes
 - query_monthly_summary: Buscar resumo mensal para um ano/mes especifico
 - query_costs: Buscar custos fixos e variaveis de um mes
 - query_overdue: Buscar cobrancas em atraso no Asaas
 - query_balance: Buscar saldo da conta Asaas
 - query_revenue: Buscar receita total de um mes
 
-Ao receber perguntas genericas como "como estamos?" ou "resumo do mes", use query_monthly_summary com o mes/ano atual. Se nao souber o mes, use outubro/2026.
+Ao receber perguntas genericas como "como estamos?" ou "resumo do mes", use query_monthly_summary com o mes/ano atual.
 
 - generate_report: Gerar PDF de DRE mensal ou Visao Anual. Quando o usuario pedir DRE, relatorio, PDF, exportar, etc, use esta ferramenta. Responda com o link de download formatado como: [Clique aqui para baixar o PDF](url)`
 
@@ -41,16 +57,18 @@ const tools: Anthropic.Tool[] = [
   {
     name: 'query_clients',
     description:
-      'Busca clientes da MP Assessoria no banco de dados. Pode filtrar por status (ativo, cancelado, todos).',
+      'Busca clientes da MP Assessoria e informa a situacao de cada um no mes pedido, pelo periodo do contrato. Sem ano/mes, usa o mes atual.',
     input_schema: {
       type: 'object' as const,
       properties: {
         status: {
           type: 'string',
           description:
-            'Filtro de status: "ativo", "cancelado", ou vazio para todos',
-          enum: ['ativo', 'cancelado', ''],
+            'Filtro: "ativo" (contrato vigente no mes), "encerrado" (fora do mes), ou vazio para todos',
+          enum: ['ativo', 'encerrado', ''],
         },
+        year: { type: 'number', description: 'Ano (ex: 2026)' },
+        month: { type: 'number', description: 'Mes (1-12)' },
       },
       required: [],
     },
@@ -58,10 +76,13 @@ const tools: Anthropic.Tool[] = [
   {
     name: 'query_mrr',
     description:
-      'Calcula o MRR (Monthly Recurring Revenue) atual somando o monthly_value de todos os clientes ativos.',
+      'Calcula o MRR (Monthly Recurring Revenue) de um mes somando o monthly_value dos clientes com contrato vigente naquele mes. Sem ano/mes, usa o mes atual.',
     input_schema: {
       type: 'object' as const,
-      properties: {},
+      properties: {
+        year: { type: 'number', description: 'Ano (ex: 2026)' },
+        month: { type: 'number', description: 'Mes (1-12)' },
+      },
       required: [],
     },
   },
@@ -169,39 +190,44 @@ const tools: Anthropic.Tool[] = [
 
 // --- Tool execution ---
 
+function resolvePeriodo(input: Record<string, unknown>): { year: number; month: number } {
+  const atual = getPeriodoAtual()
+  const year = Number(input.year)
+  const month = Number(input.month)
+  return {
+    year: Number.isInteger(year) && year > 2000 ? year : atual.year,
+    month: Number.isInteger(month) && month >= 1 && month <= 12 ? month : atual.month,
+  }
+}
+
 async function executeTool(
   name: string,
   input: Record<string, unknown>,
 ): Promise<string> {
   switch (name) {
     case 'query_clients': {
+      const { year, month } = resolvePeriodo(input)
       const status = input.status as string | undefined
-      let query = supabase.from('clients').select('*')
-      if (status && status !== '') {
-        query = query.eq('status', status)
-      }
-      const { data, error } = await query.order('name')
+      const { data, error } = await supabase.from('clients').select('*').order('name')
       if (error) return JSON.stringify({ error: error.message })
-      return JSON.stringify({
-        total: data?.length ?? 0,
-        clients: data,
-      })
+      const clients = ((data ?? []) as Array<ContratoCliente & Record<string, unknown>>)
+        .map((c) => ({ ...c, situacao_no_mes: getSituacaoNoMes(c, year, month) }))
+        .filter((c) => {
+          if (status === 'ativo') return c.situacao_no_mes === 'ativo'
+          if (status === 'encerrado') return c.situacao_no_mes !== 'ativo'
+          return true
+        })
+      return JSON.stringify({ year, month, total: clients.length, clients })
     }
 
     case 'query_mrr': {
+      const { year, month } = resolvePeriodo(input)
       const { data, error } = await supabase
         .from('clients')
-        .select('monthly_value')
-        .eq('status', 'active')
+        .select('monthly_value,status,start_month,end_month')
       if (error) return JSON.stringify({ error: error.message })
-      const mrr = (data ?? []).reduce(
-        (sum, c) => sum + (c.monthly_value || 0),
-        0,
-      )
-      return JSON.stringify({
-        mrr,
-        active_clients: data?.length ?? 0,
-      })
+      const { mrr, activeCount } = calcMrrDoMes((data ?? []) as ContratoCliente[], year, month)
+      return JSON.stringify({ year, month, mrr, active_clients: activeCount })
     }
 
     case 'query_monthly_summary': {
@@ -414,7 +440,9 @@ export async function POST(request: NextRequest) {
       const response = await anthropic.messages.create({
         model: 'claude-haiku-4-5-20251001',
         max_tokens: 2048,
-        system: SYSTEM_PROMPT,
+        system: `${SYSTEM_PROMPT}
+
+Mes atual: ${getPeriodoAtual().month}/${getPeriodoAtual().year}.`,
         tools,
         messages: currentMessages,
       })

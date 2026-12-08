@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation'
 import { Plus, DollarSign, Info, Edit2, Trash2 } from 'lucide-react'
 
 import { supabase } from '@/lib/supabase'
+import { getCurrentPeriod } from '@/lib/periodo'
 import { MonthTabs } from '@/components/MonthTabs'
 import { DataTable } from '@/components/DataTable'
 import { Modal } from '@/components/Modal'
@@ -13,8 +14,9 @@ import type { VariableRevenue } from '@/lib/types'
 
 function ReceitasVariaveisContent() {
   const searchParams = useSearchParams()
-  const selectedYear = Number(searchParams.get('year')) || 2026
-  const selectedMonth = Number(searchParams.get('month')) || 10
+  const currentPeriod = getCurrentPeriod()
+  const selectedYear = Number(searchParams.get('year')) || currentPeriod.year
+  const selectedMonth = Number(searchParams.get('month')) || currentPeriod.month
 
   const [revenues, setRevenues] = useState<VariableRevenue[]>([])
   const [isLoading, setIsLoading] = useState(true)

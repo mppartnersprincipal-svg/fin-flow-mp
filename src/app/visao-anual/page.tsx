@@ -23,9 +23,8 @@ import {
   MONTH_NAMES,
   MONTH_SHORT,
 } from '@/lib/formatters'
+import { getAvailableYears, getCurrentPeriod } from '@/lib/periodo'
 import type { MonthlySummary } from '@/lib/types'
-
-const AVAILABLE_YEARS = [2024, 2025, 2026, 2027]
 
 interface ChartDataItem {
   month: number
@@ -122,7 +121,7 @@ function VisaoAnualContent() {
   const searchParams = useSearchParams()
   const router = useRouter()
   const pathname = usePathname()
-  const selectedYear = Number(searchParams.get('year')) || 2026
+  const selectedYear = Number(searchParams.get('year')) || getCurrentPeriod().year
 
   const [summaries, setSummaries] = useState<MonthlySummary[]>([])
   const [loading, setLoading] = useState(true)
@@ -206,7 +205,7 @@ function VisaoAnualContent() {
           <div className="flex items-center gap-2">
             <span className="text-sm font-medium text-gray-500">Ano:</span>
             <div className="flex gap-1">
-              {AVAILABLE_YEARS.map((year) => (
+              {getAvailableYears().map((year) => (
                 <button
                   key={year}
                   onClick={() => navigateYear(year)}

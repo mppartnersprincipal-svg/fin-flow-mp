@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation'
 import { Plus, Edit2, Trash2, Receipt, Wallet, Copy, CheckCircle } from 'lucide-react'
 
 import { supabase } from '@/lib/supabase'
+import { getCurrentPeriod } from '@/lib/periodo'
 import { MonthTabs } from '@/components/MonthTabs'
 import { DataTable } from '@/components/DataTable'
 import { Modal } from '@/components/Modal'
@@ -20,8 +21,9 @@ type TabType = 'fixos' | 'variaveis'
 
 function CustosContent() {
   const searchParams = useSearchParams()
-  const selectedYear = Number(searchParams.get('year')) || 2026
-  const selectedMonth = Number(searchParams.get('month')) || 10
+  const currentPeriod = getCurrentPeriod()
+  const selectedYear = Number(searchParams.get('year')) || currentPeriod.year
+  const selectedMonth = Number(searchParams.get('month')) || currentPeriod.month
 
   const [activeTab, setActiveTab] = useState<TabType>('fixos')
 

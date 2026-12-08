@@ -2,13 +2,12 @@
 
 import { useRouter, useSearchParams, usePathname } from 'next/navigation'
 import { MONTH_SHORT } from '@/lib/formatters'
+import { getAvailableYears } from '@/lib/periodo'
 
 interface MonthTabsProps {
   selectedYear: number
   selectedMonth: number
 }
-
-const AVAILABLE_YEARS = [2024, 2025, 2026, 2027]
 
 export function MonthTabs({ selectedYear, selectedMonth }: MonthTabsProps) {
   const router = useRouter()
@@ -36,7 +35,7 @@ export function MonthTabs({ selectedYear, selectedMonth }: MonthTabsProps) {
       <div className="flex items-center gap-2">
         <span className="text-sm font-medium text-gray-500">Ano:</span>
         <div className="flex gap-1">
-          {AVAILABLE_YEARS.map((year) => (
+          {getAvailableYears().map((year) => (
             <button
               key={year}
               onClick={() => handleYearChange(year)}

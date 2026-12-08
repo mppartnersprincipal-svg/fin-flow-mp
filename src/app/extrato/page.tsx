@@ -16,6 +16,7 @@ import {
 
 import { KpiCard } from '@/components/KpiCard'
 import { formatCurrency, MONTH_NAMES } from '@/lib/formatters'
+import { getAvailableYears } from '@/lib/periodo'
 
 interface Transaction {
   id: string
@@ -161,7 +162,7 @@ function ExtratoContent() {
       .sort((a, b) => a.total - b.total)
   }, [data])
 
-  const AVAILABLE_YEARS = [2024, 2025, 2026, 2027]
+  const AVAILABLE_YEARS = getAvailableYears()
   const MONTH_SHORT = [
     'Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun',
     'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez',
