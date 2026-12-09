@@ -3,6 +3,8 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { Sparkles, X, Send, Loader2, Download } from 'lucide-react'
 
+import { baixarArquivoAutenticado, fetchAutenticado } from '@/lib/apiFetch'
+
 interface ChatMessage {
   role: 'user' | 'assistant'
   content: string
@@ -53,7 +55,7 @@ export function AiChat() {
         .slice(0, -1)
         .map((m) => ({ role: m.role, content: m.content }))
 
-      const response = await fetch('/api/chat', {
+      const response = await fetchAutenticado('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: trimmed, history }),
@@ -229,9 +231,27 @@ function MessageContent({ content }: { content: string }) {
               if (linkMatch) {
                 const linkText = linkMatch[1]
                 const linkUrl = linkMatch[2]
-                const isDownload =
-                  linkUrl.startsWith('/api/export') ||
-                  linkUrl.includes('.pdf')
+                // Relatórios do próprio sistema exigem login: um link comum não
+                // envia o token, então o download é feito por fetch autenticado.
+                if (linkUrl.startsWith('/api/export')) {
+                  return (
+                    <button
+                      key={j}
+                      type="button"
+                      onClick={() =>
+                        baixarArquivoAutenticado(linkUrl, 'relatorio.pdf').catch(
+                          (err: unknown) =>
+                            alert(err instanceof Error ? err.message : 'Não foi possível baixar o arquivo.'),
+                        )
+                      }
+                      className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-[#F0C239] px-3 py-1.5 text-xs font-semibold text-black transition-all hover:bg-[#d4aa2e] hover:shadow-md"
+                    >
+                      <Download size={12} />
+                      {linkText}
+                    </button>
+                  )
+                }
+                const isDownload = linkUrl.includes('.pdf')
                 return (
                   <a
                     key={j}

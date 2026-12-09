@@ -12,6 +12,7 @@ import {
 
 import { KpiCard } from '@/components/KpiCard'
 import { DataTable } from '@/components/DataTable'
+import { fetchAutenticado } from '@/lib/apiFetch'
 import { formatCurrency, formatDate } from '@/lib/formatters'
 import type { OverduePayment } from '@/lib/types'
 
@@ -63,7 +64,7 @@ function InadimplenciaContent() {
     setError(null)
 
     try {
-      const response = await fetch('/api/asaas/inadimplencia')
+      const response = await fetchAutenticado('/api/asaas/inadimplencia')
       const data = await response.json()
 
       if (!response.ok) {

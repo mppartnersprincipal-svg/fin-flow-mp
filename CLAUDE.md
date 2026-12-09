@@ -21,3 +21,10 @@ Em Clientes, abrir o mês em que ele deixa de contar e clicar em "Encerrar a par
 ## Calendário
 
 Os anos do seletor vão de 2024 até o ano seguinte ao atual (`src/lib/periodo.ts`) e o mês padrão é o mês corrente. Os resumos de 2027 foram criados em 08/12/2026 com MRR pelos contratos e custos zerados (lançar os custos em Custos; "Duplicar mês" copia os fixos).
+
+## Acesso e segurança
+
+- O login (Supabase Auth) guarda a sessão no navegador, não em cookie. Por isso toda rota `/api/*` valida o token com `exigirUsuario` (`src/lib/serverAuth.ts`) e o navegador chama essas rotas com `fetchAutenticado` / `baixarArquivoAutenticado` (`src/lib/apiFetch.ts`). Rota nova sem `exigirUsuario` fica pública.
+- As rotas consultam o banco com o cliente devolvido por `exigirUsuario` (age como o usuário logado), nunca com a chave anon pura.
+- Regras do banco: `scripts/fase0-fechar-acesso.sql` (só usuários logados; a chave anon não acessa nada). O cadastro de novos usuários deve ficar desligado no Supabase, senão qualquer pessoa cria uma conta.
+- O banco tem um recálculo próprio do `monthly_summary` (gatilho fora do repositório, ver `scripts/diagnostico-gatilhos.sql`) que ignora o período do contrato. Enquanto ele existir, toda tela que grava clientes, custos ou receitas chama `syncMonthlySummaries` logo depois.

@@ -1,20 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
-import { createClient } from '@supabase/supabase-js'
+import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { calcMrrDoMes, getSituacaoNoMes } from '@/lib/contratos'
 import type { ContratoCliente } from '@/lib/contratos'
+import { exigirUsuario } from '@/lib/serverAuth'
 
 // --- Server-side clients ---
 
 const anthropic = new Anthropic({
   apiKey: process.env.ANTHROPIC_API_KEY,
 })
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-)
 
 const ASAAS_API_KEY = process.env.ASAAS_API_KEY
 const ASAAS_BASE_URL = process.env.ASAAS_BASE_URL || 'https://api.asaas.com'
@@ -201,6 +197,7 @@ function resolvePeriodo(input: Record<string, unknown>): { year: number; month: 
 }
 
 async function executeTool(
+  supabase: SupabaseClient,
   name: string,
   input: Record<string, unknown>,
 ): Promise<string> {
@@ -405,6 +402,9 @@ interface ChatRequest {
 }
 
 export async function POST(request: NextRequest) {
+  const auth = await exigirUsuario(request)
+  if (!auth.ok) return auth.response
+
   if (!process.env.ANTHROPIC_API_KEY) {
     return NextResponse.json(
       { error: 'ANTHROPIC_API_KEY nao configurada' },
@@ -470,6 +470,7 @@ Mes atual: ${getPeriodoAtual().month}/${getPeriodoAtual().year}.`,
         toolUseBlocks.map(async (toolBlock) => {
           const block = toolBlock as Anthropic.ToolUseBlock
           const result = await executeTool(
+            auth.supabase,
             block.name,
             block.input as Record<string, unknown>,
           )

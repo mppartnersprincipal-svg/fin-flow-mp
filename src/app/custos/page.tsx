@@ -6,6 +6,7 @@ import { Plus, Edit2, Trash2, Receipt, Wallet, Copy, CheckCircle } from 'lucide-
 
 import { supabase } from '@/lib/supabase'
 import { getCurrentPeriod } from '@/lib/periodo'
+import { syncMonthlySummaries } from '@/lib/resumo'
 import { MonthTabs } from '@/components/MonthTabs'
 import { DataTable } from '@/components/DataTable'
 import { Modal } from '@/components/Modal'
@@ -162,6 +163,11 @@ function CustosContent() {
     setIsModalOpen(true)
   }
 
+  async function syncResumo() {
+    const { error } = await syncMonthlySummaries()
+    if (error) alert(`Lançamento salvo, mas o resumo mensal não foi recalculado: ${error}`)
+  }
+
   async function handleSaveFixed() {
     setIsSaving(true)
     const payload = {
@@ -177,6 +183,7 @@ function CustosContent() {
     } else {
       await supabase.from('fixed_costs').insert(payload)
     }
+    await syncResumo()
     setIsSaving(false)
     setIsModalOpen(false)
     fetchFixedCosts()
@@ -199,6 +206,7 @@ function CustosContent() {
     } else {
       await supabase.from('variable_costs').insert(payload)
     }
+    await syncResumo()
     setIsSaving(false)
     setIsModalOpen(false)
     fetchVariableCosts()
@@ -207,12 +215,14 @@ function CustosContent() {
   async function handleDeleteFixed(id: string) {
     if (!confirm('Tem certeza que deseja excluir este custo?')) return
     await supabase.from('fixed_costs').delete().eq('id', id)
+    await syncResumo()
     fetchFixedCosts()
   }
 
   async function handleDeleteVariable(id: string) {
     if (!confirm('Tem certeza que deseja excluir este custo?')) return
     await supabase.from('variable_costs').delete().eq('id', id)
+    await syncResumo()
     fetchVariableCosts()
   }
 
@@ -243,6 +253,7 @@ function CustosContent() {
     const { error } = await supabase.from('fixed_costs').insert(newRecords)
 
     if (!error) {
+      await syncResumo()
       setDuplicateResult({ count: recorrentes.length })
     }
     setIsDuplicating(false)

@@ -1,12 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-)
+import { exigirUsuario } from '@/lib/serverAuth'
 
 const MONTH_NAMES = [
   'Janeiro',
@@ -58,6 +54,10 @@ interface SummaryRow {
 }
 
 export async function GET(request: NextRequest) {
+  const auth = await exigirUsuario(request)
+  if (!auth.ok) return auth.response
+
+  const { supabase } = auth
   const { searchParams } = new URL(request.url)
   const year = Number(searchParams.get('year'))
 

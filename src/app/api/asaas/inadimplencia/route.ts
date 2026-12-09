@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
 
+import { exigirUsuario } from '@/lib/serverAuth'
+
 const ASAAS_API_KEY = process.env.ASAAS_API_KEY
 const ASAAS_BASE_URL = process.env.ASAAS_BASE_URL || 'https://api.asaas.com'
 
@@ -100,7 +102,10 @@ function calculateDaysOverdue(dueDate: string): number {
   return Math.max(0, Math.floor(diffMs / (1000 * 60 * 60 * 24)))
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  const auth = await exigirUsuario(request)
+  if (!auth.ok) return auth.response
+
   if (!ASAAS_API_KEY) {
     return NextResponse.json(
       { error: 'ASAAS_API_KEY not configured' },

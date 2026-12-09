@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 
+import { exigirUsuario } from '@/lib/serverAuth'
+
 const ASAAS_API_KEY = process.env.ASAAS_API_KEY
 const ASAAS_BASE_URL = process.env.ASAAS_BASE_URL || 'https://api.asaas.com'
 
@@ -59,6 +61,9 @@ const TYPE_CATEGORIES: Record<string, string> = {
 }
 
 export async function GET(request: NextRequest) {
+  const auth = await exigirUsuario(request)
+  if (!auth.ok) return auth.response
+
   if (!ASAAS_API_KEY) {
     return NextResponse.json({ error: 'ASAAS_API_KEY not configured' }, { status: 500 })
   }

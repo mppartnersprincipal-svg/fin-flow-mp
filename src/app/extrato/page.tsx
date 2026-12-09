@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 
 import { KpiCard } from '@/components/KpiCard'
+import { fetchAutenticado } from '@/lib/apiFetch'
 import { formatCurrency, MONTH_NAMES } from '@/lib/formatters'
 import { getAvailableYears } from '@/lib/periodo'
 
@@ -124,7 +125,7 @@ function ExtratoContent() {
       const finishDate = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
 
       try {
-        const response = await fetch(
+        const response = await fetchAutenticado(
           `/api/asaas/extrato?startDate=${startDate}&finishDate=${finishDate}`,
         )
         const result = await response.json()

@@ -6,6 +6,7 @@ import { Plus, DollarSign, Info, Edit2, Trash2 } from 'lucide-react'
 
 import { supabase } from '@/lib/supabase'
 import { getCurrentPeriod } from '@/lib/periodo'
+import { syncMonthlySummaries } from '@/lib/resumo'
 import { MonthTabs } from '@/components/MonthTabs'
 import { DataTable } from '@/components/DataTable'
 import { Modal } from '@/components/Modal'
@@ -66,6 +67,11 @@ function ReceitasVariaveisContent() {
     setIsModalOpen(true)
   }
 
+  async function syncResumo() {
+    const { error } = await syncMonthlySummaries()
+    if (error) alert(`Lançamento salvo, mas o resumo mensal não foi recalculado: ${error}`)
+  }
+
   async function handleSave() {
     setIsSaving(true)
 
@@ -86,6 +92,7 @@ function ReceitasVariaveisContent() {
       await supabase.from('variable_revenues').insert(payload)
     }
 
+    await syncResumo()
     setIsSaving(false)
     setIsModalOpen(false)
     fetchRevenues()
@@ -94,6 +101,7 @@ function ReceitasVariaveisContent() {
   async function handleDelete(id: string) {
     if (!confirm('Tem certeza que deseja excluir esta receita?')) return
     await supabase.from('variable_revenues').delete().eq('id', id)
+    await syncResumo()
     fetchRevenues()
   }
 
