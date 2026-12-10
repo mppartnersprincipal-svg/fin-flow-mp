@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test src/lib/contratos.test.mjs"
+    "test": "node --test src/lib/contratos.test.mjs src/lib/resumoCalc.test.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.134.0",

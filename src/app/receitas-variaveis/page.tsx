@@ -7,6 +7,7 @@ import { Plus, DollarSign, Info, Edit2, Trash2 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { getCurrentPeriod } from '@/lib/periodo'
 import { syncMonthlySummaries } from '@/lib/resumo'
+import { logAudit } from '@/lib/audit'
 import { MonthTabs } from '@/components/MonthTabs'
 import { DataTable } from '@/components/DataTable'
 import { Modal } from '@/components/Modal'
@@ -67,10 +68,19 @@ function ReceitasVariaveisContent() {
     setIsModalOpen(true)
   }
 
+  /** Mostra o erro e devolve true quando a gravação falhou. */
+  function falhou(error: { message: string } | null, acao: string): boolean {
+    if (!error) return false
+    alert(`Não foi possível ${acao}: ${error.message}`)
+    return true
+  }
+
   async function syncResumo() {
     const { error } = await syncMonthlySummaries()
     if (error) alert(`Lançamento salvo, mas o resumo mensal não foi recalculado: ${error}`)
   }
+
+  const periodoLabel = `${MONTH_NAMES[selectedMonth - 1]} ${selectedYear}`
 
   async function handleSave() {
     setIsSaving(true)
@@ -83,14 +93,21 @@ function ReceitasVariaveisContent() {
       date_registered: formDate || null,
     }
 
-    if (editingRevenue) {
-      await supabase
-        .from('variable_revenues')
-        .update(payload)
-        .eq('id', editingRevenue.id)
-    } else {
-      await supabase.from('variable_revenues').insert(payload)
+    const { data, error } = editingRevenue
+      ? await supabase.from('variable_revenues').update(payload).eq('id', editingRevenue.id).select('id')
+      : await supabase.from('variable_revenues').insert(payload).select('id')
+    if (falhou(error, 'salvar a receita')) {
+      setIsSaving(false)
+      return
     }
+    await logAudit({
+      action: editingRevenue ? 'update' : 'create',
+      table_name: 'variable_revenues',
+      record_id: data?.[0]?.id ?? editingRevenue?.id,
+      old_data: editingRevenue ? { ...editingRevenue } : undefined,
+      new_data: payload,
+      description: `${editingRevenue ? 'Editou' : 'Lançou'} a receita variável ${payload.description} (${periodoLabel})`,
+    })
 
     await syncResumo()
     setIsSaving(false)
@@ -100,7 +117,16 @@ function ReceitasVariaveisContent() {
 
   async function handleDelete(id: string) {
     if (!confirm('Tem certeza que deseja excluir esta receita?')) return
-    await supabase.from('variable_revenues').delete().eq('id', id)
+    const antiga = revenues.find((r) => r.id === id)
+    const { error } = await supabase.from('variable_revenues').delete().eq('id', id)
+    if (falhou(error, 'excluir a receita')) return
+    await logAudit({
+      action: 'delete',
+      table_name: 'variable_revenues',
+      record_id: id,
+      old_data: antiga ? { ...antiga } : undefined,
+      description: `Excluiu a receita variável ${antiga?.description ?? ''} (${periodoLabel})`,
+    })
     await syncResumo()
     fetchRevenues()
   }

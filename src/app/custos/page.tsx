@@ -7,6 +7,8 @@ import { Plus, Edit2, Trash2, Receipt, Wallet, Copy, CheckCircle } from 'lucide-
 import { supabase } from '@/lib/supabase'
 import { getCurrentPeriod } from '@/lib/periodo'
 import { syncMonthlySummaries } from '@/lib/resumo'
+import { logAudit } from '@/lib/audit'
+import { custosParaDuplicar } from '@/lib/custos'
 import { MonthTabs } from '@/components/MonthTabs'
 import { DataTable } from '@/components/DataTable'
 import { Modal } from '@/components/Modal'
@@ -43,7 +45,7 @@ function CustosContent() {
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [isDuplicateModalOpen, setIsDuplicateModalOpen] = useState(false)
   const [isDuplicating, setIsDuplicating] = useState(false)
-  const [duplicateResult, setDuplicateResult] = useState<{ count: number } | null>(null)
+  const [duplicateResult, setDuplicateResult] = useState<{ count: number; jaExistentes: number } | null>(null)
   const [editingFixed, setEditingFixed] = useState<FixedCost | null>(null)
   const [editingVariable, setEditingVariable] = useState<VariableCost | null>(null)
 
@@ -163,10 +165,19 @@ function CustosContent() {
     setIsModalOpen(true)
   }
 
+  /** Mostra o erro e devolve true quando a gravação falhou. */
+  function falhou(error: { message: string } | null, acao: string): boolean {
+    if (!error) return false
+    alert(`Não foi possível ${acao}: ${error.message}`)
+    return true
+  }
+
   async function syncResumo() {
     const { error } = await syncMonthlySummaries()
     if (error) alert(`Lançamento salvo, mas o resumo mensal não foi recalculado: ${error}`)
   }
+
+  const periodoLabel = `${MONTH_NAMES[selectedMonth - 1]} ${selectedYear}`
 
   async function handleSaveFixed() {
     setIsSaving(true)
@@ -178,11 +189,21 @@ function CustosContent() {
       amount: Number(formAmount) || 0,
       cost_type: formCostType,
     }
-    if (editingFixed) {
-      await supabase.from('fixed_costs').update(payload).eq('id', editingFixed.id)
-    } else {
-      await supabase.from('fixed_costs').insert(payload)
+    const { data, error } = editingFixed
+      ? await supabase.from('fixed_costs').update(payload).eq('id', editingFixed.id).select('id')
+      : await supabase.from('fixed_costs').insert(payload).select('id')
+    if (falhou(error, 'salvar o custo')) {
+      setIsSaving(false)
+      return
     }
+    await logAudit({
+      action: editingFixed ? 'update' : 'create',
+      table_name: 'fixed_costs',
+      record_id: data?.[0]?.id ?? editingFixed?.id,
+      old_data: editingFixed ? { ...editingFixed } : undefined,
+      new_data: payload,
+      description: `${editingFixed ? 'Editou' : 'Lançou'} o custo fixo ${payload.description} (${periodoLabel})`,
+    })
     await syncResumo()
     setIsSaving(false)
     setIsModalOpen(false)
@@ -198,14 +219,21 @@ function CustosContent() {
       description: formDescription,
       amount: Number(formAmount) || 0,
     }
-    if (editingVariable) {
-      await supabase
-        .from('variable_costs')
-        .update(payload)
-        .eq('id', editingVariable.id)
-    } else {
-      await supabase.from('variable_costs').insert(payload)
+    const { data, error } = editingVariable
+      ? await supabase.from('variable_costs').update(payload).eq('id', editingVariable.id).select('id')
+      : await supabase.from('variable_costs').insert(payload).select('id')
+    if (falhou(error, 'salvar o custo')) {
+      setIsSaving(false)
+      return
     }
+    await logAudit({
+      action: editingVariable ? 'update' : 'create',
+      table_name: 'variable_costs',
+      record_id: data?.[0]?.id ?? editingVariable?.id,
+      old_data: editingVariable ? { ...editingVariable } : undefined,
+      new_data: payload,
+      description: `${editingVariable ? 'Editou' : 'Lançou'} o custo variável ${payload.description} (${periodoLabel})`,
+    })
     await syncResumo()
     setIsSaving(false)
     setIsModalOpen(false)
@@ -214,14 +242,32 @@ function CustosContent() {
 
   async function handleDeleteFixed(id: string) {
     if (!confirm('Tem certeza que deseja excluir este custo?')) return
-    await supabase.from('fixed_costs').delete().eq('id', id)
+    const antigo = fixedCosts.find((c) => c.id === id)
+    const { error } = await supabase.from('fixed_costs').delete().eq('id', id)
+    if (falhou(error, 'excluir o custo')) return
+    await logAudit({
+      action: 'delete',
+      table_name: 'fixed_costs',
+      record_id: id,
+      old_data: antigo ? { ...antigo } : undefined,
+      description: `Excluiu o custo fixo ${antigo?.description ?? ''} (${periodoLabel})`,
+    })
     await syncResumo()
     fetchFixedCosts()
   }
 
   async function handleDeleteVariable(id: string) {
     if (!confirm('Tem certeza que deseja excluir este custo?')) return
-    await supabase.from('variable_costs').delete().eq('id', id)
+    const antigo = variableCosts.find((c) => c.id === id)
+    const { error } = await supabase.from('variable_costs').delete().eq('id', id)
+    if (falhou(error, 'excluir o custo')) return
+    await logAudit({
+      action: 'delete',
+      table_name: 'variable_costs',
+      record_id: id,
+      old_data: antigo ? { ...antigo } : undefined,
+      description: `Excluiu o custo variável ${antigo?.description ?? ''} (${periodoLabel})`,
+    })
     await syncResumo()
     fetchVariableCosts()
   }
@@ -233,15 +279,24 @@ function CustosContent() {
     setIsDuplicating(true)
     setDuplicateResult(null)
 
-    const recorrentes = fixedCosts.filter((c) => c.cost_type === 'recorrente')
-
-    if (recorrentes.length === 0) {
-      setDuplicateResult({ count: 0 })
+    const destinoRes = await supabase
+      .from('fixed_costs')
+      .select('category,description,amount,cost_type')
+      .eq('year', nextYear)
+      .eq('month', nextMonth)
+    if (falhou(destinoRes.error, 'ler os custos do mês de destino')) {
       setIsDuplicating(false)
       return
     }
 
-    const newRecords = recorrentes.map((c) => ({
+    const { novos, jaExistentes } = custosParaDuplicar(fixedCosts, destinoRes.data ?? [])
+    if (novos.length === 0) {
+      setDuplicateResult({ count: 0, jaExistentes })
+      setIsDuplicating(false)
+      return
+    }
+
+    const newRecords = novos.map((c) => ({
       year: nextYear,
       month: nextMonth,
       category: c.category,
@@ -251,11 +306,18 @@ function CustosContent() {
     }))
 
     const { error } = await supabase.from('fixed_costs').insert(newRecords)
-
-    if (!error) {
-      await syncResumo()
-      setDuplicateResult({ count: recorrentes.length })
+    if (falhou(error, 'duplicar os custos')) {
+      setIsDuplicating(false)
+      return
     }
+    await logAudit({
+      action: 'create',
+      table_name: 'fixed_costs',
+      new_data: { quantidade: newRecords.length, total: newRecords.reduce((s, c) => s + c.amount, 0) },
+      description: `Duplicou ${newRecords.length} custo(s) recorrente(s) de ${periodoLabel} para ${MONTH_NAMES[nextMonth - 1]} ${nextYear}`,
+    })
+    await syncResumo()
+    setDuplicateResult({ count: newRecords.length, jaExistentes })
     setIsDuplicating(false)
   }
 
@@ -722,8 +784,10 @@ function CustosContent() {
               <CheckCircle size={20} className="text-emerald-600 shrink-0" />
               <p className="text-sm text-emerald-800">
                 {duplicateResult.count > 0
-                  ? `${duplicateResult.count} custo(s) recorrente(s) duplicado(s) com sucesso para ${MONTH_NAMES[nextMonth - 1]} ${nextYear}.`
-                  : 'Nenhum custo recorrente encontrado neste mês para duplicar.'}
+                  ? `${duplicateResult.count} custo(s) recorrente(s) duplicado(s) para ${MONTH_NAMES[nextMonth - 1]} ${nextYear}.${duplicateResult.jaExistentes > 0 ? ` ${duplicateResult.jaExistentes} já existia(m) lá e não foi(ram) copiado(s).` : ''}`
+                  : duplicateResult.jaExistentes > 0
+                    ? `Nada a copiar: os ${duplicateResult.jaExistentes} custo(s) recorrente(s) deste mês já existem em ${MONTH_NAMES[nextMonth - 1]} ${nextYear}.`
+                    : 'Nenhum custo recorrente encontrado neste mês para duplicar.'}
               </p>
             </div>
             <div className="flex justify-end">

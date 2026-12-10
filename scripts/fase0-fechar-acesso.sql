@@ -16,7 +16,8 @@ declare
 begin
   foreach t in array array[
     'clients', 'monthly_summary', 'fixed_costs',
-    'variable_costs', 'variable_revenues', 'audit_log'
+    'variable_costs', 'variable_revenues', 'audit_log',
+    'client_monthly_snapshot'
   ]
   loop
     execute format('alter table public.%I enable row level security', t);

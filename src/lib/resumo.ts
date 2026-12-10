@@ -1,95 +1,77 @@
 import { supabase } from './supabase'
-import { calcMrrDoMes, listPeriods, toMonthKey } from './contratos'
-import type { ContratoCliente, Periodo } from './contratos'
 import { getCurrentPeriod } from './periodo'
-
-interface LancamentoMensal {
-  year: number
-  month: number
-  amount: number
-}
-
-interface ResumoExistente {
-  id: string
-  year: number
-  month: number
-}
+import { planejarResumos } from './resumoCalc'
+import type { LancamentoMensal, ResumoExistente } from './resumoCalc'
+import type { ContratoCliente } from './contratos'
 
 export interface SyncResult {
   error: string | null
 }
 
-function somaPorMes(rows: LancamentoMensal[]): Map<string, number> {
-  const totals = new Map<string, number>()
-  for (const row of rows) {
-    const key = toMonthKey(row.year, row.month)
-    totals.set(key, (totals.get(key) ?? 0) + (row.amount || 0))
-  }
-  return totals
-}
+const PAGINA = 1000
+const COLUNAS_RESUMO =
+  'id,year,month,active_clients,mrr,variable_revenue,total_revenue,fixed_costs,variable_costs,total_costs,profit,margin'
 
-function round2(value: number): number {
-  return Math.round(value * 100) / 100
+/** Lê a tabela inteira, em páginas (o Supabase devolve no máximo 1000 linhas por vez). */
+async function lerTudo<T>(tabela: string, colunas: string): Promise<T[]> {
+  const linhas: T[] = []
+  for (let inicio = 0; ; inicio += PAGINA) {
+    const { data, error } = await supabase
+      .from(tabela)
+      .select(colunas)
+      .order('id')
+      .range(inicio, inicio + PAGINA - 1)
+    if (error) throw new Error(`${tabela}: ${error.message}`)
+    linhas.push(...((data ?? []) as T[]))
+    if (!data || data.length < PAGINA) return linhas
+  }
 }
 
 /**
- * Recalcula o resumo mensal do mês atual até dezembro do ano que vem,
- * usando o período de contrato de cada cliente. Cria os meses que ainda
- * não existem. Meses passados não são tocados: o histórico fica como foi fechado.
+ * Recalcula o resumo mensal a partir dos cadastros e lançamentos. A regra está
+ * em `planejarResumos` (resumoCalc.ts); aqui só se lê e grava no banco.
+ * Chamar depois de qualquer gravação em clientes, custos ou receitas variáveis.
  */
 export async function syncMonthlySummaries(now: Date = new Date()): Promise<SyncResult> {
-  const from = getCurrentPeriod(now)
-  const to: Periodo = { year: from.year + 1, month: 12 }
+  try {
+    const [clients, fixedCosts, variableCosts, variableRevenues, existentes] = await Promise.all([
+      lerTudo<ContratoCliente>('clients', 'id,monthly_value,status,start_month,end_month'),
+      lerTudo<LancamentoMensal>('fixed_costs', 'id,year,month,amount'),
+      lerTudo<LancamentoMensal>('variable_costs', 'id,year,month,amount'),
+      lerTudo<LancamentoMensal>('variable_revenues', 'id,year,month,amount'),
+      lerTudo<ResumoExistente>('monthly_summary', COLUNAS_RESUMO),
+    ])
 
-  const [clientsRes, fixedRes, varCostRes, varRevRes, summaryRes] = await Promise.all([
-    supabase.from('clients').select('monthly_value,status,start_month,end_month'),
-    supabase.from('fixed_costs').select('year,month,amount').gte('year', from.year),
-    supabase.from('variable_costs').select('year,month,amount').gte('year', from.year),
-    supabase.from('variable_revenues').select('year,month,amount').gte('year', from.year),
-    supabase.from('monthly_summary').select('id,year,month').gte('year', from.year),
-  ])
+    const plano = planejarResumos({
+      clients,
+      fixedCosts,
+      variableCosts,
+      variableRevenues,
+      existentes,
+      atual: getCurrentPeriod(now),
+    })
 
-  const readError =
-    clientsRes.error || fixedRes.error || varCostRes.error || varRevRes.error || summaryRes.error
-  if (readError) return { error: readError.message }
+    const gravacoes = [
+      ...plano.updates.map((u) =>
+        supabase.from('monthly_summary').update(u.valores).eq('id', u.id),
+      ),
+      ...(plano.inserts.length > 0
+        ? [
+            // upsert: se outra aba criou o mês ao mesmo tempo, atualiza em vez de falhar
+            supabase
+              .from('monthly_summary')
+              .upsert(
+                plano.inserts.map((linha) => ({ ...linha, source: 'mixed' })),
+                { onConflict: 'year,month' },
+              ),
+          ]
+        : []),
+    ]
 
-  const clients = (clientsRes.data ?? []) as ContratoCliente[]
-  const fixedByMonth = somaPorMes((fixedRes.data ?? []) as LancamentoMensal[])
-  const varCostByMonth = somaPorMes((varCostRes.data ?? []) as LancamentoMensal[])
-  const varRevByMonth = somaPorMes((varRevRes.data ?? []) as LancamentoMensal[])
-  const existingByMonth = new Map(
-    ((summaryRes.data ?? []) as ResumoExistente[]).map((s) => [toMonthKey(s.year, s.month), s.id]),
-  )
-
-  const writes = listPeriods(from, to).map(({ year, month }) => {
-    const key = toMonthKey(year, month)
-    const { mrr, activeCount } = calcMrrDoMes(clients, year, month)
-    const variableRevenue = varRevByMonth.get(key) ?? 0
-    const fixedCosts = fixedByMonth.get(key) ?? 0
-    const variableCosts = varCostByMonth.get(key) ?? 0
-    const totalRevenue = mrr + variableRevenue
-    const totalCosts = fixedCosts + variableCosts
-    const profit = totalRevenue - totalCosts
-
-    const summaryData = {
-      active_clients: activeCount,
-      mrr,
-      variable_revenue: variableRevenue,
-      total_revenue: totalRevenue,
-      fixed_costs: fixedCosts,
-      variable_costs: variableCosts,
-      total_costs: totalCosts,
-      profit: round2(profit),
-      margin: totalRevenue > 0 ? round2((profit / totalRevenue) * 100) : 0,
-    }
-
-    const existingId = existingByMonth.get(key)
-    return existingId
-      ? supabase.from('monthly_summary').update(summaryData).eq('id', existingId)
-      : supabase.from('monthly_summary').insert({ year, month, ...summaryData, source: 'mixed' })
-  })
-
-  const results = await Promise.all(writes)
-  const writeError = results.find((r) => r.error)?.error
-  return { error: writeError ? writeError.message : null }
+    const resultados = await Promise.all(gravacoes)
+    const erro = resultados.find((r) => r.error)?.error
+    return { error: erro ? erro.message : null }
+  } catch (error: unknown) {
+    return { error: error instanceof Error ? error.message : 'Erro ao recalcular o resumo.' }
+  }
 }
