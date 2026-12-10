@@ -10,6 +10,7 @@ import {
   Receipt,
   BarChart3,
   AlertTriangle,
+  CalendarCheck,
   Wallet,
   History,
   LogOut,
@@ -23,6 +24,7 @@ const NAV_ITEMS = [
   { href: '/custos', label: 'Custos', icon: Receipt },
   { href: '/visao-anual', label: 'Visão Anual', icon: BarChart3 },
   { href: '/extrato', label: 'Extrato Asaas', icon: Wallet },
+  { href: '/cobrancas', label: 'Previsto x Recebido', icon: CalendarCheck },
   { href: '/inadimplencia', label: 'Inadimplência', icon: AlertTriangle },
   { href: '/historico', label: 'Histórico', icon: History },
 ]

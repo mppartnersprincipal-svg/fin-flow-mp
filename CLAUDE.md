@@ -29,3 +29,7 @@ Os anos do seletor vão de 2024 até o ano seguinte ao atual (`src/lib/periodo.t
 - Regras do banco: `scripts/fase0-fechar-acesso.sql` (só usuários logados; a chave anon não acessa nada). O cadastro de novos usuários deve ficar desligado no Supabase, senão qualquer pessoa cria uma conta.
 - O banco tinha gatilhos que regravavam o `monthly_summary` somando todos os clientes `active`, sem olhar contrato e inclusive em meses fechados. São desligados por `scripts/fase1-desligar-gatilhos.sql` (desfazer: `scripts/fase1-religar-gatilhos.sql`); as funções continuam no banco, sem uso. Alteração feita direto no banco (SQL Editor) não atualiza o resumo: abrir e salvar qualquer lançamento no sistema recalcula.
 - Custos e receitas variáveis registram criação, edição e exclusão no `audit_log` (tela Histórico) e mostram erro quando a gravação falha. "Duplicar mês" não copia custo recorrente que já existe no mês de destino (`src/lib/custos.ts`).
+
+## Previsto x Recebido (cobranças do Asaas)
+
+Tela `/cobrancas`: cobranças do Asaas por cliente, no mês do **vencimento** (competência), com pago, em aberto e vencido. Rota `/api/asaas/cobrancas?year=AAAA` (exige login); a regra de agrupamento fica em `src/lib/cobrancas.ts` (com testes). Cobrança marcada como "recebida em dinheiro" conta como paga: ela não aparece no Extrato, só aqui. A `ASAAS_API_KEY` é variável sensível na Vercel e não vem no `vercel env pull`: scripts locais não conseguem chamar o Asaas.
